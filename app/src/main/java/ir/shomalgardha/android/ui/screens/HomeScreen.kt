@@ -110,12 +110,12 @@ fun HomeScreen(
                 if (d.cafes.isNotEmpty()) item {
                     Column {
                         Box(Modifier.padding(horizontal = 20.dp)) {
-                            SectionHeader("آخرین کافه‌های بررسی‌شده", "دست‌چین شمال‌گردها", "همه کافه‌ها", onSeeCafes)
+                            SectionHeader("آخرین کافه‌ها", "دست‌چین شمال‌گردها", "همه کافه‌ها", onSeeCafes)
                         }
                         Spacer(Modifier.height(14.dp))
                         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            items(d.cafes) { VenueCard(it, onClick = { onCafe(it.id) }) }
+                            items(d.cafes.take(6)) { VenueCard(it, onClick = { onCafe(it.id) }) }
                         }
                     }
                 }
@@ -157,7 +157,7 @@ fun HomeScreen(
                 if (d.cities.isNotEmpty()) item {
                     Column {
                         Box(Modifier.padding(horizontal = 20.dp)) {
-                            SectionHeader("شهرها، یک‌به‌یک", "از کجا شروع کنیم؟", "همه شهرها", onSeeCities)
+                            SectionHeader("شهرها، یک‌به‌یک", "تفکیک بر اساس شهر", "همه شهرها", onSeeCities)
                         }
                         Spacer(Modifier.height(12.dp))
                         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
@@ -228,7 +228,7 @@ private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: (
                     painter = painterResource(R.drawable.ic_brand_logo),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)),
+                    modifier = Modifier.size(44.dp),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {
@@ -237,10 +237,10 @@ private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: (
                 }
             }
             Spacer(Modifier.height(26.dp))
-            Text("شمال،\nاین‌بار متفاوت.", style = MaterialTheme.typography.displayLarge, color = Color.White)
-            Spacer(Modifier.height(8.dp))
-            Text("کافه‌های دنج، دریاچه‌های مه‌آلود و شهرهایی که باید یک بار دید.",
-                style = MaterialTheme.typography.bodyMedium, color = SeaGlass)
+            Text(
+                "کافه‌های دنج و جاذبه‌های طبیعی شمال که نباید از دست داد",
+                style = MaterialTheme.typography.headlineLarge, color = Color.White,
+            )
             Spacer(Modifier.height(20.dp))
             if (heroes.isNotEmpty()) {
                 val pagerState = rememberPagerState(pageCount = { heroes.size })

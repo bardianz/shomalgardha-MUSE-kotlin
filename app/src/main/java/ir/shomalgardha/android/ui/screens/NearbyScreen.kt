@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -270,9 +272,9 @@ fun NearbyCafesScreen(
                 Spacer(Modifier.height(16.dp))
                 Text("در حال پیدا کردن نزدیک‌ترین کافه‌ها…", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "GPS را روشن کن و کنار پنجره باش؛ معمولاً چند ثانیه طول می‌کشد.",
+                    "GPS باید روشن باشد؛ معمولا چند ثانیه طول می‌کشد",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
                 )
             }
             state.status == NearbyStatus.GPS_OFF -> PermissionCard(
@@ -327,7 +329,7 @@ private fun NearbyHeader(onRelocate: () -> Unit, locating: Boolean) {
                 Column(Modifier.weight(1f)) {
                     Text("نزدیک من", style = MaterialTheme.typography.headlineMedium, color = Color.White)
                     Text(
-                        "کافه‌هایی که مختصات دارند، از نزدیک‌ترین",
+                        "بر اساس مختصات و GPS",
                         style = MaterialTheme.typography.bodyMedium, color = SeaGlass,
                     )
                 }
@@ -356,7 +358,7 @@ private fun PermissionCard(title: String, body: String, button: String, onClick:
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
             body, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
         Button(
@@ -374,7 +376,6 @@ private fun NearbyList(
     onOpenCafe: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    val noCoords = state.totalCafes - state.totalWithCoords
     val sorted = state.items.filter { maxRadiusKm == null || it.distanceMeters <= maxRadiusKm * 1000 }
 
     LazyColumn(
@@ -390,14 +391,8 @@ private fun NearbyList(
                         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error,
                     )
                 }
-                Text(
-                    "${Fa.num(state.totalWithCoords)} کافه مختصات‌دار" +
-                        if (noCoords > 0) " · ${Fa.num(noCoords)} کافه بدون مختصات (نمایش داده نمی‌شوند)" else "",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(null as Double?, 5.0, 20.0, 50.0).forEach { r ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf(null as Double?, 5.0, 20.0, 50.0)) { r ->
                         val sel = maxRadiusKm == r
                         Box(
                             Modifier.clip(RoundedCornerShape(50))

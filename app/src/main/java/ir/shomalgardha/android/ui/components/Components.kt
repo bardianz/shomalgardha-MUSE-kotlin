@@ -140,18 +140,6 @@ fun VenueCard(
         }
         Column(Modifier.padding(16.dp)) {
             Text(venue.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-            if (venue.features.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(venue.features.take(3).joinToString(" · ") { it.name },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            val sub = venue.address.ifBlank { venue.bestFor }
-            if (sub.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(sub, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-            }
         }
     }
 }

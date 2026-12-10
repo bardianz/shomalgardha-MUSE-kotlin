@@ -138,7 +138,7 @@ fun VenueListScreen(
                 } else {
                     item { HeroVenueCard(filtered.first()) { onOpen(filtered.first().id) } }
                     items(filtered.drop(1), key = { it.id }) { v ->
-                        VenueCard(v, Modifier.fillMaxWidth().padding(horizontal = 20.dp), width = 1000.dp) { onOpen(v.id) }
+                        HeroVenueCard(v, showBadge = false) { onOpen(v.id) }
                     }
                 }
             }
@@ -159,7 +159,7 @@ private fun TogglePill(label: String, active: Boolean, onClick: (Boolean) -> Uni
 }
 
 @Composable
-fun HeroVenueCard(venue: Venue, onClick: () -> Unit) {
+fun HeroVenueCard(venue: Venue, showBadge: Boolean = true, onClick: () -> Unit) {
     Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(300.dp)
         .clip(RoundedCornerShape(30.dp)).clickable { onClick() }) {
         NetworkImage(venue.imageUrl, Modifier.fillMaxSize())
@@ -172,12 +172,12 @@ fun HeroVenueCard(venue: Venue, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Text(venue.title, style = MaterialTheme.typography.headlineMedium, color = Color.White, maxLines = 2)
-            val sub = venue.address.ifBlank { venue.bestFor }
-            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = SeaGlass, maxLines = 2)
         }
-        Box(Modifier.align(Alignment.TopStart).padding(16.dp)
-            .clip(RoundedCornerShape(14.dp)).background(Forest800).padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text("پیشنهاد امروز", style = MaterialTheme.typography.labelMedium, color = Color.White)
+        if (showBadge) {
+            Box(Modifier.align(Alignment.TopStart).padding(16.dp)
+                .clip(RoundedCornerShape(14.dp)).background(Forest800).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text("پیشنهاد امروز", style = MaterialTheme.typography.labelMedium, color = Color.White)
+            }
         }
     }
 }
