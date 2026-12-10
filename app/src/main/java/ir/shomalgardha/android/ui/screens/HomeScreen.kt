@@ -3,6 +3,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import ir.shomalgardha.android.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ir.shomalgardha.android.data.model.Venue
@@ -220,10 +224,12 @@ private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: (
         }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 34.dp, bottom = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(AmberSun),
-                    contentAlignment = Alignment.Center) {
-                    Text("ش", style = MaterialTheme.typography.titleLarge, color = Forest900, fontWeight = FontWeight.Black)
-                }
+                Image(
+                    painter = painterResource(R.drawable.ic_brand_logo),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)),
+                )
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(siteName.ifBlank { "شمال گرد ها" }, style = MaterialTheme.typography.titleMedium, color = Color.White)

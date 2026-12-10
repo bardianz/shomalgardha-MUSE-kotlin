@@ -1,9 +1,5 @@
 package ir.shomalgardha.android.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,13 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.LocationCity
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -40,8 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,12 +56,12 @@ import ir.shomalgardha.android.ui.screens.ArticleListScreen
 import ir.shomalgardha.android.ui.screens.CitiesScreen
 import ir.shomalgardha.android.ui.screens.CityDetailScreen
 import ir.shomalgardha.android.ui.screens.HomeScreen
+import ir.shomalgardha.android.ui.components.GlassBottomNavigation
 import ir.shomalgardha.android.ui.screens.NearbyCafesScreen
 import ir.shomalgardha.android.ui.screens.NearbyViewModel
 import ir.shomalgardha.android.ui.screens.nearbyFactory
 import ir.shomalgardha.android.ui.screens.VenueDetailScreen
 import ir.shomalgardha.android.ui.screens.VenueListScreen
-import ir.shomalgardha.android.ui.theme.AmberSoft
 import ir.shomalgardha.android.ui.theme.AmberSun
 import ir.shomalgardha.android.ui.theme.Forest800
 import ir.shomalgardha.android.ui.theme.Forest900
@@ -95,15 +84,6 @@ object Routes {
     fun city(slug: String, name: String) = "city/$slug/${java.net.URLEncoder.encode(name, "UTF-8")}"
 }
 
-private data class Tab(val route: String, val label: String, val icon: ImageVector, val center: Boolean = false)
-
-private val tabs = listOf(
-    Tab(Routes.HOME, "خانه", Icons.Filled.Home),
-    Tab(Routes.CAFES, "کافه‌ها", Icons.Filled.LocalCafe),
-    Tab(Routes.NEARBY, "نزدیک من", Icons.Filled.MyLocation, center = true),
-    Tab(Routes.PLACES, "جاذبه‌ها", Icons.Filled.Terrain),
-    Tab(Routes.ARTICLES, "مقالات", Icons.AutoMirrored.Filled.Article),
-)
 
 @Composable
 fun ShomalgardhaNavHost() {
@@ -132,7 +112,7 @@ fun ShomalgardhaNavHost() {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            BottomBar(selectedTabRoute) { route ->
+            GlassBottomNavigation(selectedRoute = selectedTabRoute) { route ->
                 nav.navigate(route) {
                     popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                     launchSingleTop = true
@@ -259,96 +239,3 @@ fun ShomalgardhaNavHost() {
 
     }
 }
-
-@Composable
-private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
-    // Liquid Glass bar: translucent forest glass, soft top sheen, hairline
-    // highlight border, spring-animated selection pill. Deliberately light:
-    // no real-time backdrop blur, so scrolling stays cheap and text crisp.
-    Box(
-        Modifier.fillMaxWidth().navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .shadow(22.dp, RoundedCornerShape(34.dp), ambientColor = Forest900.copy(alpha = .35f))
-            .clip(RoundedCornerShape(34.dp)),
-    ) {
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(
-                        Forest900.copy(alpha = .82f),
-                        Forest800.copy(alpha = .68f),
-                    )
-                )
-            )
-        )
-        // top gloss sheen
-        Box(
-            Modifier.fillMaxWidth().height(34.dp).background(
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent))
-            )
-        )
-        Box(
-            Modifier.fillMaxSize()
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .28f), Color.White.copy(alpha = .06f))), RoundedCornerShape(34.dp))
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEach { tab ->
-                val selected = currentRoute == tab.route
-                if (tab.center) {
-                    val scale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                        label = "nearbyScale",
-                    )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
-                        Box(
-                            Modifier.size(54.dp).scale(scale).clip(CircleShape)
-                                .background(Brush.radialGradient(listOf(AmberSoft, AmberSun), radius = 90f))
-                                .border(1.5.dp, Color.White.copy(alpha = .45f), CircleShape)
-                                .clickable { onSelect(tab.route) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(tab.icon, tab.label, tint = Forest900, modifier = Modifier.size(26.dp))
-                        }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            tab.label, style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) AmberSun else SeaGlass, fontWeight = FontWeight.Bold,
-                        )
-                    }
-                } else {
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) Color.White.copy(alpha = .16f) else Color.Transparent,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "pill",
-                    )
-                    val iconTint by animateColorAsState(
-                        targetValue = if (selected) AmberSun else Color.White.copy(alpha = .78f),
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "iconTint",
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.width(60.dp).clip(RoundedCornerShape(22.dp))
-                            .background(pillColor)
-                            .clickable { onSelect(tab.route) }
-                            .padding(vertical = 6.dp),
-                    ) {
-                        Icon(tab.icon, tab.label, Modifier.size(24.dp), tint = iconTint)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            tab.label, style = MaterialTheme.typography.labelSmall,
-                            color = iconTint,
-                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
