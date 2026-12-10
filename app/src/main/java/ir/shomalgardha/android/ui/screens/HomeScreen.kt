@@ -31,7 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -80,7 +85,7 @@ fun HomeScreen(
             PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 110.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
             ) {
                 item { HeroHeader(d.cafes, onCafe, onNearby, d.siteName) }
@@ -98,31 +103,10 @@ fun HomeScreen(
                         }
                     }
                 }
-                if (d.cities.isNotEmpty()) item {
-                    Column {
-                        Box(Modifier.padding(horizontal = 20.dp)) {
-                            SectionHeader("شهرها، یک‌به‌یک", "از کجا شروع کنیم؟", "همه شهرها", onSeeCities)
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(d.cities.filter { it.totalCount > 0 }) { city ->
-                                Box(Modifier.clip(RoundedCornerShape(50))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .15f), RoundedCornerShape(50))
-                                    .clickable { onCity(city.slug, city.name) }
-                                    .padding(horizontal = 18.dp, vertical = 12.dp)) {
-                                    Text("${city.name}  ·  ${Fa.num(city.totalCount)}",
-                                        style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                        }
-                    }
-                }
                 if (d.cafes.isNotEmpty()) item {
                     Column {
                         Box(Modifier.padding(horizontal = 20.dp)) {
-                            SectionHeader("کافه‌های محبوب", "دست‌چین شمال‌گردها", "همه کافه‌ها", onSeeCafes)
+                            SectionHeader("آخرین کافه‌های بررسی‌شده", "دست‌چین شمال‌گردها", "همه کافه‌ها", onSeeCafes)
                         }
                         Spacer(Modifier.height(14.dp))
                         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
@@ -162,8 +146,29 @@ fun HomeScreen(
                 }
                 if (d.articles.isNotEmpty()) item {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader("تازه‌ترین نوشته‌ها", "مجله شمال‌گرد", "همه مقالات", onSeeArticles)
+                        SectionHeader("تازه‌ترین نوشته‌ها", "مجله شمال‌گردها", "همه مقالات", onSeeArticles)
                         d.articles.take(3).forEach { a -> ArticleCard(a) { onArticle(a.id) } }
+                    }
+                }
+                if (d.cities.isNotEmpty()) item {
+                    Column {
+                        Box(Modifier.padding(horizontal = 20.dp)) {
+                            SectionHeader("شهرها، یک‌به‌یک", "از کجا شروع کنیم؟", "همه شهرها", onSeeCities)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(d.cities.filter { it.totalCount > 0 }) { city ->
+                                Box(Modifier.clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .15f), RoundedCornerShape(50))
+                                    .clickable { onCity(city.slug, city.name) }
+                                    .padding(horizontal = 18.dp, vertical = 12.dp)) {
+                                    Text("${city.name}  ·  ${Fa.num(city.totalCount)}",
+                                        style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
                     }
                 }
                 if (d.cafes.isEmpty() && d.places.isEmpty() && d.articles.isEmpty()) {
@@ -233,6 +238,18 @@ private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: (
             Spacer(Modifier.height(20.dp))
             if (heroes.isNotEmpty()) {
                 val pagerState = rememberPagerState(pageCount = { heroes.size })
+                val lifecycleOwner = LocalLifecycleOwner.current
+                LaunchedEffect(pagerState, heroes.size) {
+                    if (heroes.size <= 1) return@LaunchedEffect
+                    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        while (true) {
+                            delay(5_000)
+                            if (!pagerState.isScrollInProgress) {
+                                pagerState.animateScrollToPage((pagerState.currentPage + 1) % heroes.size)
+                            }
+                        }
+                    }
+                }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
                     val v = heroes[page]
                     Box(Modifier.fillMaxWidth().height(210.dp).padding(horizontal = 2.dp)

@@ -119,7 +119,7 @@ fun VenueListScreen(
                     v.bestFor.contains(query, true))
             }
             PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp),
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item { Spacer(Modifier.height(6.dp)); PageHeader(title, subtitle, filtered.size) }
                 if (searchable) item {

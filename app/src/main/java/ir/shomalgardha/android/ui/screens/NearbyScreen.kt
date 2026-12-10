@@ -1,6 +1,8 @@
 package ir.shomalgardha.android.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.location.Location
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -52,10 +54,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewModelScope
 import ir.shomalgardha.android.data.model.Venue
+import ir.shomalgardha.android.data.repository.ContentRepository
 import ir.shomalgardha.android.location.LocationProvider
-import ir.shomalgardha.android.ui.UiState
 import ir.shomalgardha.android.ui.components.EmptyState
 import ir.shomalgardha.android.ui.components.ErrorState
 import ir.shomalgardha.android.ui.components.Fa
@@ -67,119 +69,176 @@ import ir.shomalgardha.android.ui.theme.AmberSun
 import ir.shomalgardha.android.ui.theme.Forest800
 import ir.shomalgardha.android.ui.theme.Forest900
 import ir.shomalgardha.android.ui.theme.SeaGlass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-enum class NearbyLocationState { UNKNOWN, LOCATING, READY, GPS_OFF_WITH_FIX, GPS_OFF, NO_FIX }
+enum class NearbyStatus { IDLE, LOADING, READY, NO_PERMISSION, GPS_OFF, NO_FIX, ERROR }
 
-class NearbyViewModel(private val provider: LocationProvider) : ViewModel() {
+data class NearbyItem(val venue: Venue, val distanceMeters: Double)
 
-    private val _locState = MutableStateFlow(NearbyLocationState.UNKNOWN)
-    val locState: StateFlow<NearbyLocationState> = _locState
+data class NearbyState(
+    val status: NearbyStatus = NearbyStatus.IDLE,
+    val items: List<NearbyItem> = emptyList(),
+    val totalCafes: Int = 0,
+    val totalWithCoords: Int = 0,
+    val staleFix: Boolean = false,
+    val errorMessage: String? = null,
+)
 
-    private val _lat = MutableStateFlow<Double?>(null)
-    val lat: StateFlow<Double?> = _lat
-    private val _lng = MutableStateFlow<Double?>(null)
-    val lng: StateFlow<Double?> = _lng
+/**
+ * Owns Nearby discovery end-to-end. Scoped to the activity (created in the
+ * NavHost root), so location + API work keeps running in `viewModelScope`
+ * even when the user navigates to other screens, and results are preserved
+ * instead of restarting on every visit.
+ *
+ * All heavy work is off the main thread: location and café fetching run
+ * concurrently, distance computation on [Dispatchers.Default]. Duplicate
+ * starts are ignored while a job is active; `force` cancels and restarts.
+ * The provider/repository never throw into this scope — every failure maps
+ * to a [NearbyStatus] instead of a crash.
+ */
+class NearbyViewModel(
+    private val provider: LocationProvider,
+    private val content: ContentRepository,
+) : ViewModel() {
 
-    /**
-     * Resolve a fix. Safe to call repeatedly / concurrently-cancelled:
-     * [LocationProvider] never throws and every resume is guarded, so this
-     * ViewModel cannot crash the process regardless of permission races.
-     */
-    suspend fun locate() {
-        if (_locState.value == NearbyLocationState.LOCATING) return
-        _locState.value = NearbyLocationState.LOCATING
-        val fix = runCatching { provider.current() }.getOrNull()
-        val gpsOn = runCatching { provider.isGpsEnabled() }.getOrDefault(false)
-        when {
-            fix != null -> {
-                _lat.value = fix.latitude
-                _lng.value = fix.longitude
-                _locState.value = if (gpsOn) NearbyLocationState.READY else NearbyLocationState.GPS_OFF_WITH_FIX
+    private val _state = MutableStateFlow(NearbyState())
+    val state: StateFlow<NearbyState> = _state
+
+    private var job: Job? = null
+
+    fun hasPermission(): Boolean = runCatching { provider.hasPermission() }.getOrDefault(false)
+
+    fun startDiscovery(force: Boolean = false) {
+        if (job?.isActive == true && !force) return
+        if (!force && _state.value.status == NearbyStatus.READY) return
+        job?.cancel()
+        job = viewModelScope.launch {
+            if (!hasPermission()) {
+                _state.value = NearbyState(status = NearbyStatus.NO_PERMISSION)
+                return@launch
             }
-            !gpsOn -> _locState.value = NearbyLocationState.GPS_OFF
-            else -> {
+            _state.value = _state.value.copy(status = NearbyStatus.LOADING, errorMessage = null)
+
+            // Concurrent: live GPS fix + café API (cached in repository).
+            val cafesDeferred = async { runCatching { content.cafes() } }
+            val fixDeferred = async { runCatching { provider.current() }.getOrNull() }
+
+            val cafesResult = cafesDeferred.await()
+            var fix: Location? = fixDeferred.await()
+            var stale = false
+            if (fix == null) {
                 val last = runCatching { provider.lastKnown() }.getOrNull()
                 if (last != null) {
-                    _lat.value = last.latitude
-                    _lng.value = last.longitude
-                    _locState.value = NearbyLocationState.NO_FIX // has (stale) fix; UI can still use it via lat/lng
-                } else _locState.value = NearbyLocationState.NO_FIX
+                    fix = last
+                    stale = true
+                }
             }
+
+            val cafes = cafesResult.getOrNull()
+            if (cafes == null) {
+                _state.value = NearbyState(
+                    status = NearbyStatus.ERROR,
+                    errorMessage = "اتصال به سرور برقرار نشد. اینترنت را بررسی و دوباره تلاش کنید.",
+                )
+                return@launch
+            }
+
+            val resolvedFix = fix
+            if (resolvedFix == null) {
+                val gpsOn = runCatching { provider.isGpsEnabled() }.getOrDefault(false)
+                _state.value = NearbyState(
+                    status = if (gpsOn) NearbyStatus.NO_FIX else NearbyStatus.GPS_OFF,
+                    totalCafes = cafes.size,
+                )
+                return@launch
+            }
+
+            val items = withContext(Dispatchers.Default) {
+                cafes.filter { it.hasCoordinates }
+                    .mapNotNull { v ->
+                        val vLat = v.lat ?: return@mapNotNull null
+                        val vLng = v.lng ?: return@mapNotNull null
+                        NearbyItem(v, haversineMeters(resolvedFix.latitude, resolvedFix.longitude, vLat, vLng))
+                    }
+                    .sortedBy { it.distanceMeters }
+            }
+            _state.value = NearbyState(
+                status = NearbyStatus.READY,
+                items = items,
+                totalCafes = cafes.size,
+                totalWithCoords = items.size,
+                staleFix = stale,
+            )
         }
     }
 
-    fun resetToAskPermission() {
-        _locState.value = NearbyLocationState.UNKNOWN
-        _lat.value = null; _lng.value = null
+    fun onPermissionDenied() {
+        _state.value = NearbyState(status = NearbyStatus.NO_PERMISSION)
     }
 }
 
 @Suppress("UNCHECKED_CAST")
-private fun nearbyFactory(provider: LocationProvider): ViewModelProvider.Factory =
+internal fun nearbyFactory(provider: LocationProvider, content: ContentRepository): ViewModelProvider.Factory =
     object : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = NearbyViewModel(provider) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = NearbyViewModel(provider, content) as T
     }
 
 @Composable
 fun NearbyCafesScreen(
-    cafesState: UiState<List<Venue>>,
-    onRetryCafes: () -> Unit,
+    vm: NearbyViewModel,
     onOpenCafe: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    val provider = remember { LocationProvider(context) }
-    val vm: NearbyViewModel = viewModel(factory = nearbyFactory(provider))
-    val locState by vm.locState.collectAsState()
-    val userLat by vm.lat.collectAsState()
-    val userLng by vm.lng.collectAsState()
+    val state by vm.state.collectAsState()
     var maxRadiusKm by remember { mutableStateOf<Double?>(null) }
-
     var denied by remember { mutableStateOf(false) }
-    var pendingLocate by remember { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        val granted = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            result[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
-            pendingLocate = true
+            denied = false
+            vm.startDiscovery(force = true)
         } else {
             denied = true
+            vm.onPermissionDenied()
         }
     }
-    fun ensurePermission() {
+
+    fun ensureDiscovery() {
         denied = false
-        if (provider.hasPermission()) {
-            pendingLocate = true
+        if (vm.hasPermission()) {
+            vm.startDiscovery(force = true)
         } else {
             launcher.launch(
                 arrayOf(
-                    android.Manifest.permission.ACCESS_FINE_LOCATION,
-                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
                 )
             )
         }
     }
 
-    // Permission is checked (never requested) when the screen appears.
-    // The runtime request happens only from the explicit button / refresh.
+    // On entry: start discovery only if idle and permission already held.
+    // A READY/completed discovery is preserved — no restart on revisit.
     LaunchedEffect(Unit) {
-        if (provider.hasPermission()) pendingLocate = true
-    }
-    LaunchedEffect(pendingLocate) {
-        if (pendingLocate) {
-            vm.locate()
-            pendingLocate = false
+        if (vm.hasPermission() && state.status == NearbyStatus.IDLE) {
+            vm.startDiscovery()
         }
     }
 
     Column(Modifier.fillMaxSize()) {
         NearbyHeader(
-            onRelocate = { ensurePermission() },
-            locating = locState == NearbyLocationState.LOCATING,
+            onRelocate = { ensureDiscovery() },
+            locating = state.status == NearbyStatus.LOADING,
         )
         when {
             denied -> PermissionCard(
@@ -196,20 +255,27 @@ fun NearbyCafesScreen(
                     }
                 },
             )
-            locState == NearbyLocationState.LOCATING -> Column(
+            state.status == NearbyStatus.NO_PERMISSION ||
+                (state.status == NearbyStatus.IDLE && !vm.hasPermission()) -> PermissionCard(
+                title = "موقعیت تو، برای پیدا کردن نزدیک‌ترین کافه",
+                body = "برای مرتب‌کردن کافه‌ها بر اساس فاصله، به موقعیت فعلی‌ات نیاز داریم. موقعیت فقط روی همین گوشی حساب می‌شود و هیچ‌جا ارسال نمی‌شود.",
+                button = "مجوز موقعیت را بده",
+                onClick = { ensureDiscovery() },
+            )
+            state.status == NearbyStatus.LOADING -> Column(
                 Modifier.fillMaxWidth().padding(48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.secondary)
                 Spacer(Modifier.height(16.dp))
-                Text("در حال پیدا کردن موقعیت تو…", style = MaterialTheme.typography.titleMedium)
+                Text("در حال پیدا کردن نزدیک‌ترین کافه‌ها…", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "GPS را روشن کن و کنار پنجره باش؛ معمولاً چند ثانیه طول می‌کشد.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
             }
-            locState == NearbyLocationState.GPS_OFF -> PermissionCard(
+            state.status == NearbyStatus.GPS_OFF -> PermissionCard(
                 title = "GPS خاموش است",
                 body = "برای نمایش نزدیک‌ترین کافه‌ها، مکان‌یابی گوشی را روشن کن.",
                 button = "روشن کردن مکان‌یابی",
@@ -217,42 +283,27 @@ fun NearbyCafesScreen(
                     runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                 },
             )
-            locState == NearbyLocationState.NO_FIX && userLat == null -> PermissionCard(
+            state.status == NearbyStatus.NO_FIX -> PermissionCard(
                 title = "موقعیتی دریافت نشد",
                 body = "سیگنال GPS ضعیف بود یا مکان‌یابی خاموش است. دوباره تلاش کن؛ اگر نشد، مطمئن شو Location در تنظیمات روشن است.",
                 button = "تلاش دوباره",
-                onClick = { ensurePermission() },
+                onClick = { ensureDiscovery() },
             )
-            locState == NearbyLocationState.UNKNOWN && userLat == null -> PermissionCard(
+            state.status == NearbyStatus.ERROR -> ErrorState(
+                state.errorMessage ?: "خطایی رخ داد. لطفاً دوباره تلاش کنید.",
+            ) { vm.startDiscovery(force = true) }
+            state.status == NearbyStatus.READY -> NearbyList(
+                state = state,
+                maxRadiusKm = maxRadiusKm,
+                onRadius = { maxRadiusKm = it },
+                onOpenCafe = onOpenCafe,
+            )
+            else -> PermissionCard(
                 title = "موقعیت تو، برای پیدا کردن نزدیک‌ترین کافه",
-                body = "برای مرتب‌کردن کافه‌ها بر اساس فاصله، به موقعیت فعلی‌ات نیاز داریم. موقعیت فقط روی همین گوشی حساب می‌شود و هیچ‌جا ارسال نمی‌شود.",
+                body = "برای مرتب‌کردن کافه‌ها بر اساس فاصله، به موقعیت فعلی‌ات نیاز داریم.",
                 button = "مجوز موقعیت را بده",
-                onClick = { ensurePermission() },
+                onClick = { ensureDiscovery() },
             )
-            else -> {
-                val lat = userLat; val lng = userLng
-                if (lat != null && lng != null) {
-                    if (locState == NearbyLocationState.GPS_OFF_WITH_FIX) {
-                        Text(
-                            "GPS خاموش است؛ از آخرین موقعیت شناخته‌شده استفاده می‌کنیم.",
-                            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    NearbyList(
-                        userLat = lat, userLng = lng,
-                        cafesState = cafesState, onRetryCafes = onRetryCafes, onOpenCafe = onOpenCafe,
-                        maxRadiusKm = maxRadiusKm, onRadius = { maxRadiusKm = it },
-                    )
-                } else {
-                    PermissionCard(
-                        title = "موقعیتی دریافت نشد",
-                        body = "دوباره تلاش کن؛ اگر نشد، مطمئن شو مکان‌یابی گوشی روشن است.",
-                        button = "تلاش دوباره",
-                        onClick = { ensurePermission() },
-                    )
-                }
-            }
         }
     }
 }
@@ -317,153 +368,124 @@ private fun PermissionCard(title: String, body: String, button: String, onClick:
 
 @Composable
 private fun NearbyList(
-    userLat: Double,
-    userLng: Double,
-    cafesState: UiState<List<Venue>>,
-    onRetryCafes: () -> Unit,
-    onOpenCafe: (Int) -> Unit,
+    state: NearbyState,
     maxRadiusKm: Double?,
     onRadius: (Double?) -> Unit,
+    onOpenCafe: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    when (cafesState) {
-        UiState.Loading -> Column(
-            Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            repeat(3) {
-                Box(
-                    Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+    val noCoords = state.totalCafes - state.totalWithCoords
+    val sorted = state.items.filter { maxRadiusKm == null || it.distanceMeters <= maxRadiusKm * 1000 }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.staleFix) {
+                    Text(
+                        "از آخرین موقعیت شناخته‌شده استفاده می‌کنیم.",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    "${Fa.num(state.totalWithCoords)} کافه مختصات‌دار" +
+                        if (noCoords > 0) " · ${Fa.num(noCoords)} کافه بدون مختصات (نمایش داده نمی‌شوند)" else "",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(null as Double?, 5.0, 20.0, 50.0).forEach { r ->
+                        val sel = maxRadiusKm == r
+                        Box(
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(if (sel) AmberSun else MaterialTheme.colorScheme.surface)
+                                .clickable { onRadius(r) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                if (r == null) "همه فاصله‌ها" else "تا ${Fa.num(r.toInt())} کیلومتر",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (sel) Forest900 else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (sorted.isEmpty()) {
+            item {
+                EmptyState(
+                    if (state.totalWithCoords == 0) "کافه‌ای با مختصات نیست" else "در این شعاع کافه‌ای نیست",
+                    if (state.totalWithCoords == 0) "در حال حاضر هیچ کافه‌ای مختصات ثبت‌شده ندارد."
+                    else "شعاع را بیشتر کن تا کافه‌های دورتر هم نشان داده شوند.",
                 )
             }
         }
-        is UiState.Error -> ErrorState(cafesState.message, onRetryCafes)
-        is UiState.Success -> {
-            val withCoords = cafesState.data.filter { it.hasCoordinates }
-            val noCoords = cafesState.data.size - withCoords.size
-            // lat/lng are guaranteed non-null by hasCoordinates; still unwrap safely.
-            val sorted = withCoords.mapNotNull { v ->
-                val vLat = v.lat ?: return@mapNotNull null
-                val vLng = v.lng ?: return@mapNotNull null
-                v to haversineMeters(userLat, userLng, vLat, vLng)
-            }.filter { maxRadiusKm == null || it.second <= maxRadiusKm * 1000 }
-                .sortedBy { it.second }
-
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(20.dp, bottom = 110.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+        itemsIndexed(sorted, key = { _, p -> p.venue.id }) { index, item ->
+            val (venue, dist) = item
+            val isNearest = index == 0 && maxRadiusKm == null
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable { onOpenCafe(venue.id) }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box {
+                    NetworkImage(venue.thumbUrl, Modifier.size(92.dp).clip(RoundedCornerShape(20.dp)))
+                    Box(
+                        Modifier.align(Alignment.TopStart).padding(6.dp).size(26.dp)
+                            .clip(CircleShape).background(if (isNearest) AmberSun else Forest800),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            "${Fa.num(withCoords.size)} کافه مختصات‌دار" +
-                                if (noCoords > 0) " · ${Fa.num(noCoords)} کافه بدون مختصات (نمایش داده نمی‌شوند)" else "",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(null as Double?, 5.0, 20.0, 50.0).forEach { r ->
-                                val sel = maxRadiusKm == r
-                                Box(
-                                    Modifier.clip(RoundedCornerShape(50))
-                                        .background(if (sel) AmberSun else MaterialTheme.colorScheme.surface)
-                                        .clickable { onRadius(r) }
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                ) {
-                                    Text(
-                                        if (r == null) "همه فاصله‌ها" else "تا ${Fa.num(r.toInt())} کیلومتر",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (sel) Forest900 else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                if (sorted.isEmpty()) {
-                    item {
-                        EmptyState(
-                            if (withCoords.isEmpty()) "کافه‌ای با مختصات نیست" else "در این شعاع کافه‌ای نیست",
-                            if (withCoords.isEmpty()) "در حال حاضر هیچ کافه‌ای مختصات ثبت‌شده ندارد."
-                            else "شعاع را بیشتر کن تا کافه‌های دورتر هم نشان داده شوند.",
+                            Fa.num(index + 1), style = MaterialTheme.typography.labelMedium,
+                            color = if (isNearest) Forest900 else Color.White, fontWeight = FontWeight.Black,
                         )
                     }
                 }
-                itemsIndexed(sorted, key = { _, p -> p.first.id }) { index, (venue, dist) ->
-                    val isNearest = index == 0
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    if (isNearest) Text(
+                        "نزدیک‌ترین", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold,
+                    )
+                    Text(venue.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(
+                        listOf(venue.cityName, venue.address.ifBlank { venue.bestFor })
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable { onOpenCafe(venue.id) }.padding(14.dp),
+                        Modifier.clip(RoundedCornerShape(50)).background(
+                            if (isNearest) AmberSun else MaterialTheme.colorScheme.surfaceVariant
+                        ).padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box {
-                            NetworkImage(venue.thumbUrl, Modifier.size(92.dp).clip(RoundedCornerShape(20.dp)))
-                            Box(
-                                Modifier.align(Alignment.TopStart).padding(6.dp).size(26.dp)
-                                    .clip(CircleShape).background(if (isNearest) AmberSun else Forest800),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    Fa.num(index + 1), style = MaterialTheme.typography.labelMedium,
-                                    color = if (isNearest) Forest900 else Color.White, fontWeight = FontWeight.Black,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            if (isNearest) Text(
-                                "نزدیک‌ترین", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold,
-                            )
-                            Text(venue.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                            Text(
-                                listOf(venue.cityName, venue.address.ifBlank { venue.bestFor })
-                                    .filter { it.isNotBlank() }.joinToString(" · "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                Modifier.clip(RoundedCornerShape(50)).background(
-                                    if (isNearest) AmberSun else MaterialTheme.colorScheme.surfaceVariant
-                                ).padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Filled.Navigation, null, Modifier.size(13.dp),
-                                    tint = if (isNearest) Forest900 else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    formatDistance(dist), style = MaterialTheme.typography.labelMedium,
-                                    color = if (isNearest) Forest900 else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                            Text(
-                                when {
-                                    dist < 500 -> "در چند قدمی!"
-                                    dist < 2000 -> "پیاده هم می‌رسی"
-                                    dist < 10000 -> "با ماشین حدود ${Fa.num(Math.round(dist / 500).toInt())} دقیقه"
-                                    else -> "دورتره؛ برای آخر هفته"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        if (venue.hasCoordinates) {
-                            Box(
-                                Modifier.size(46.dp).clip(CircleShape).background(Forest800)
-                                    .clickable { openMaps(context, venue.lat, venue.lng, venue.title, venue.googleUrl) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Filled.Navigation, "مسیریابی", tint = Color.White, modifier = Modifier.size(21.dp))
-                            }
-                        }
+                        Icon(
+                            Icons.Filled.Navigation, null, Modifier.size(13.dp),
+                            tint = if (isNearest) Forest900 else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            formatDistance(dist), style = MaterialTheme.typography.labelMedium,
+                            color = if (isNearest) Forest900 else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                if (venue.hasCoordinates) {
+                    Box(
+                        Modifier.size(46.dp).clip(CircleShape).background(Forest800)
+                            .clickable { openMaps(context, venue.lat, venue.lng, venue.title, venue.googleUrl) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Navigation, "مسیریابی", tint = Color.White, modifier = Modifier.size(21.dp))
                     }
                 }
             }

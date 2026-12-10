@@ -92,7 +92,7 @@ fun VenueDetailScreen(
 
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(bottom = 120.dp),
+                        .padding(bottom = 24.dp),
                 ) {
                     Box(Modifier.fillMaxWidth().height(380.dp)) {
                         NetworkImage(v.imageUrl, Modifier.fillMaxSize())
@@ -309,7 +309,7 @@ fun ArticleDetailScreen(state: UiState<Article>, onBack: () -> Unit) {
             }
             is UiState.Success -> {
                 val a = state.data
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                     Box(Modifier.fillMaxWidth().height(340.dp)) {
                         NetworkImage(a.imageUrl, Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(

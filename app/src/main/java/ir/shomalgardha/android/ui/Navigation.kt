@@ -1,9 +1,5 @@
 package ir.shomalgardha.android.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -35,6 +31,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -64,12 +61,15 @@ import ir.shomalgardha.android.data.api.ApiClient
 import ir.shomalgardha.android.data.model.VenueKind
 import ir.shomalgardha.android.data.repository.ContentRepository
 import ir.shomalgardha.android.data.repository.PostRepository
+import ir.shomalgardha.android.location.LocationProvider
 import ir.shomalgardha.android.ui.screens.ArticleDetailScreen
 import ir.shomalgardha.android.ui.screens.ArticleListScreen
 import ir.shomalgardha.android.ui.screens.CitiesScreen
 import ir.shomalgardha.android.ui.screens.CityDetailScreen
 import ir.shomalgardha.android.ui.screens.HomeScreen
 import ir.shomalgardha.android.ui.screens.NearbyCafesScreen
+import ir.shomalgardha.android.ui.screens.NearbyViewModel
+import ir.shomalgardha.android.ui.screens.nearbyFactory
 import ir.shomalgardha.android.ui.screens.VenueDetailScreen
 import ir.shomalgardha.android.ui.screens.VenueListScreen
 import ir.shomalgardha.android.ui.theme.AmberSoft
@@ -112,12 +112,14 @@ fun ShomalgardhaNavHost() {
     val content = remember { ContentRepository(api) }
     val posts = remember { PostRepository(api) }
     val nav = rememberNavController()
+    val locationProvider = remember { LocationProvider(context) }
+    val nearbyVm: NearbyViewModel = viewModel(factory = nearbyFactory(locationProvider, content))
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    // The primary bottom navigation stays fixed on every screen (including
-    // details); café action tiles live at the top of detail pages instead.
-    val showBar = true
+    // Bottom navigation is anchored by Scaffold's bottomBar slot (never by
+    // content padding/offsets), so it stays fixed on every screen including
+    // details, and content insets are handled by Scaffold's inner padding.
     val selectedTabRoute = when (currentRoute) {
         Routes.CAFE_DETAIL -> Routes.CAFES
         Routes.PLACE_DETAIL -> Routes.PLACES
@@ -127,8 +129,23 @@ fun ShomalgardhaNavHost() {
         else -> currentRoute
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            BottomBar(selectedTabRoute) { route ->
+                nav.navigate(route) {
+                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = nav,
+            startDestination = Routes.HOME,
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+        ) {
             composable(Routes.HOME) {
                 val vm: HomeViewModel = viewModel(factory = factory { HomeViewModel(content, posts) })
                 val state by vm.state.collectAsState()
@@ -164,9 +181,7 @@ fun ShomalgardhaNavHost() {
                     isRefreshing = refreshing, onRefresh = { vm.refresh() })
             }
             composable(Routes.NEARBY) {
-                val vm: VenueListViewModel = viewModel(factory = factory { VenueListViewModel(content, "cafe") })
-                val state by vm.state.collectAsState()
-                NearbyCafesScreen(state, { vm.refresh() }, onOpenCafe = { nav.navigate(Routes.cafe(it)) })
+                NearbyCafesScreen(vm = nearbyVm, onOpenCafe = { nav.navigate(Routes.cafe(it)) })
             }
             composable(Routes.ARTICLES) {
                 val vm: ArticlesViewModel = viewModel(factory = factory { ArticlesViewModel(posts) })
@@ -242,20 +257,6 @@ fun ShomalgardhaNavHost() {
             }
         }
 
-        AnimatedVisibility(
-            visible = showBar,
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            BottomBar(selectedTabRoute) { route ->
-                nav.navigate(route) {
-                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            }
-        }
     }
 }
 
