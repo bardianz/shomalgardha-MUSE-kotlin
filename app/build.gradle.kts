@@ -4,6 +4,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Version is injected by CI (GitHub Actions run number); local defaults keep
+// the project version as a sane fallback. Never hardcode CI values here.
+val appVersionCode: Int = providers.gradleProperty("appVersionCode")
+    .map { it.toInt() }
+    .orElse(providers.environmentVariable("VERSION_CODE").map { it.toInt() })
+    .getOrElse(1)
+val appVersionName: String = providers.gradleProperty("appVersionName")
+    .orElse(providers.environmentVariable("VERSION_NAME"))
+    .getOrElse("1.0.0")
+
 android {
     namespace = "ir.shomalgardha.android"
     compileSdk = 35
@@ -12,12 +22,31 @@ android {
         applicationId = "ir.shomalgardha.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         vectorDrawables { useSupportLibrary = true }
     }
+    signingConfigs {
+        create("release") {
+            // CI decodes KEYSTORE_BASE64 into $KEYSTORE_FILE and injects the
+            // passwords/alias from GitHub Secrets. Locally (no env), the
+            // config stays empty and CI's secret pre-check fails the build
+            // before Gradle ever runs, so no unsigned release can slip out.
+            val keystorePath = System.getenv("KEYSTORE_FILE")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
