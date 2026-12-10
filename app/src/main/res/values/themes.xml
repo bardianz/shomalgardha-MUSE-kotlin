@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Shomalgardha" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F6F1E7</item>
+        <item name="android:statusBarColor">#0C2721</item>
+        <item name="android:navigationBarColor">#0C2721</item>
+    </style>
+</resources>

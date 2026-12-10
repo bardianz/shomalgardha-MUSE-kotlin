@@ -1,0 +1,58 @@
+name: Build APK & Publish Release
+
+# Builds the debug APK (installable, debug-signed) and attaches it to a
+# GitHub Release instead of using Actions artifacts (artifact storage quota).
+#
+# - Push to `main`        -> prerelease  v1.0.<run_number>
+# - Push a tag `v1.2.3`   -> full release v1.2.3
+# - Manual run            -> prerelease  v1.0.<run_number>
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # required to create releases / upload assets
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare APK asset
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk shomalgardha.apk
+          ls -lh shomalgardha.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('Shomalgardha v1.0.{0}', github.run_number) }}
+          draft: false
+          prerelease: ${{ github.ref_type != 'tag' }}
+          generate_release_notes: true
+          files: shomalgardha.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
