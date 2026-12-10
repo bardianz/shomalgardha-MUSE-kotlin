@@ -40,6 +40,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -228,18 +229,18 @@ private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: (
                     painter = painterResource(R.drawable.ic_brand_logo),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(44.dp).shadow(8.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(siteName.ifBlank { "شمال گرد ها" }, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text("کافه و طبیعت‌گردی در شمال", style = MaterialTheme.typography.labelMedium, color = SeaGlass)
+                    Text(siteName.ifBlank { "شمال گرد ها" }, style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                    Text("کافه و طبیعت‌گردی در شمال", style = MaterialTheme.typography.titleMedium, color = SeaGlass)
                 }
             }
             Spacer(Modifier.height(26.dp))
             Text(
                 "کافه‌های دنج و جاذبه‌های طبیعی شمال که نباید از دست داد",
-                style = MaterialTheme.typography.headlineLarge, color = Color.White,
+                style = MaterialTheme.typography.titleLarge, color = Color.White,
             )
             Spacer(Modifier.height(20.dp))
             if (heroes.isNotEmpty()) {

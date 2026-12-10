@@ -364,7 +364,7 @@ private fun PermissionCard(title: String, body: String, button: String, onClick:
         Button(
             onClick = onClick, shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(containerColor = Forest800),
-        ) { Text(button) }
+        ) { Text(button, color = Color.White) }
     }
 }
 

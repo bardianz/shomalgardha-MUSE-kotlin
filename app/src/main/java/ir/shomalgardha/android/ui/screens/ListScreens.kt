@@ -112,11 +112,7 @@ fun VenueListScreen(
             val filtered = all.filter { v ->
                 (city == null || v.cityName == city) &&
                 (!featuredOnly || v.featured) &&
-                (query.isBlank() ||
-                    v.title.contains(query, true) || v.address.contains(query, true) ||
-                    v.cityName.contains(query, true) ||
-                    v.features.any { it.name.contains(query, true) } ||
-                    v.bestFor.contains(query, true))
+                (query.isBlank() || v.title.contains(query, true))
             }
             PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp),
@@ -124,7 +120,7 @@ fun VenueListScreen(
                 item { Spacer(Modifier.height(6.dp)); PageHeader(title, subtitle, filtered.size) }
                 if (searchable) item {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        SearchField(query, { query = it }, "جستجو در نام، آدرس، ویژگی‌ها…")
+                        SearchField(query, { query = it }, if (title.contains("کافه")) "جستجوی نام کافه" else "جستجوی نام مکان")
                         FilterChipRow(cities, city) { city = it }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TogglePill("فقط منتخب‌ها", featuredOnly) { featuredOnly = it }
@@ -138,7 +134,7 @@ fun VenueListScreen(
                 } else {
                     item { HeroVenueCard(filtered.first()) { onOpen(filtered.first().id) } }
                     items(filtered.drop(1), key = { it.id }) { v ->
-                        HeroVenueCard(v, showBadge = false) { onOpen(v.id) }
+                        HeroVenueCard(v) { onOpen(v.id) }
                     }
                 }
             }
@@ -159,7 +155,7 @@ private fun TogglePill(label: String, active: Boolean, onClick: (Boolean) -> Uni
 }
 
 @Composable
-fun HeroVenueCard(venue: Venue, showBadge: Boolean = true, onClick: () -> Unit) {
+fun HeroVenueCard(venue: Venue, onClick: () -> Unit) {
     Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(300.dp)
         .clip(RoundedCornerShape(30.dp)).clickable { onClick() }) {
         NetworkImage(venue.imageUrl, Modifier.fillMaxSize())
@@ -172,12 +168,6 @@ fun HeroVenueCard(venue: Venue, showBadge: Boolean = true, onClick: () -> Unit) 
             }
             Spacer(Modifier.height(8.dp))
             Text(venue.title, style = MaterialTheme.typography.headlineMedium, color = Color.White, maxLines = 2)
-        }
-        if (showBadge) {
-            Box(Modifier.align(Alignment.TopStart).padding(16.dp)
-                .clip(RoundedCornerShape(14.dp)).background(Forest800).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text("پیشنهاد امروز", style = MaterialTheme.typography.labelMedium, color = Color.White)
-            }
         }
     }
 }
