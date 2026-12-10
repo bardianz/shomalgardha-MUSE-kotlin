@@ -1,4 +1,6 @@
 package ir.shomalgardha.android.ui.screens
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,6 +52,7 @@ import ir.shomalgardha.android.ui.theme.AmberSun
 import ir.shomalgardha.android.ui.theme.Forest800
 import ir.shomalgardha.android.ui.theme.SeaGlass
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArticleListScreen(
     state: UiState<List<Article>>,
@@ -58,6 +61,8 @@ fun ArticleListScreen(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onOpen: (Int) -> Unit,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
@@ -77,7 +82,8 @@ fun ArticleListScreen(
                 (category == null || category in a.categories) &&
                 (query.isBlank() || a.title.contains(query, true))
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp),
+            PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -102,14 +108,18 @@ fun ArticleListScreen(
                 }
             }
         }
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CitiesScreen(
     state: UiState<List<CityDto>>,
     onRetry: () -> Unit,
     onOpenCity: (String, String) -> Unit,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     when (state) {
@@ -124,7 +134,8 @@ fun CitiesScreen(
         is UiState.Success -> {
             val all = state.data.sortedByDescending { it.totalCount }
             val filtered = all.filter { query.isBlank() || it.name.contains(query, true) }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp),
+            PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -136,6 +147,7 @@ fun CitiesScreen(
                 if (filtered.isEmpty()) item { EmptyState("شهری پیدا نشد", "نام دیگری را امتحان کنید.") }
                 items(filtered, key = { it.id }) { city -> CityRow(city) { onOpenCity(city.slug, city.name) } }
             }
+        }
         }
     }
 }
@@ -195,7 +207,7 @@ fun CityDetailScreen(
     onCafe: (Int) -> Unit,
     onPlace: (Int) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item {
             Box(Modifier.fillMaxWidth().height(260.dp)) {

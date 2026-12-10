@@ -47,7 +47,7 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jsoup:jsoup:1.18.1")
-    // Location (foreground only, requested in Nearby screen)
-    implementation("com.google.android.gms:play-services-location:21.3.0")
+    // Location: framework LocationManager only (no Play Services dependency)
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }

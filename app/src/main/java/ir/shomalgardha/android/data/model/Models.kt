@@ -121,12 +121,12 @@ data class WpPost(
 ) {
     val imageUrl: String?
         get() = _embedded?.featuredMedia?.firstOrNull()?.let { m ->
-            m.media_details?.sizes?.get("large")?.source_url
+            (m.media_details?.sizes?.get("large")?.source_url
                 ?: m.media_details?.sizes?.get("medium_large")?.source_url
-                ?: m.source_url
+                ?: m.source_url)?.takeIf { it.isValidHttpUrl() }
         }
     val categoryNames: List<String>
-        get() = _embedded?.terms?.flatten()?.filter { it.taxonomy == "category" }?.map { it.name } ?: emptyList()
+        get() = _embedded?.terms?.flatten()?.filter { it.taxonomy == "category" }?.mapNotNull { it.name?.takeIf { n -> n.isNotBlank() } } ?: emptyList()
 }
 
 /** WP-native cafe/place post type used only as fallback. Meta keys are sg_*. */
@@ -146,10 +146,10 @@ data class WpVenue(
         val sizes = media?.media_details?.sizes
         return VenueDto(
             id = id, type = type, slug = slug,
-            title = HtmlText.decodeEntities(title.rendered),
+            title = HtmlText.decodeEntities(title?.rendered?.orEmpty().orEmpty()),
             url = link,
-            excerpt = excerpt.rendered,
-            content = content.rendered,
+            excerpt = excerpt?.rendered?.orEmpty().orEmpty(),
+            content = content?.rendered?.orEmpty().orEmpty(),
             image = VenueImage(
                 thumb = sizes?.get("medium")?.source_url ?: media?.source_url,
                 large = sizes?.get("large")?.source_url ?: media?.source_url,
@@ -205,19 +205,29 @@ data class Venue(
     val pros: List<String>,
     val cons: List<String>,
 ) {
-    val hasCoordinates get() = lat != null && lng != null
+    val hasCoordinates get() = lat != null && lng != null && !(lat == 0.0 && lng == 0.0) &&
+        lat in -90.0..90.0 && lng in -180.0..180.0
     companion object {
         fun from(dto: VenueDto, kind: VenueKind) = Venue(
-            id = dto.id, kind = kind, title = dto.title, slug = dto.slug, url = dto.url,
-            imageUrl = dto.image?.best, thumbUrl = dto.image?.thumb ?: dto.image?.best,
-            cityName = dto.city?.name.orEmpty(), citySlug = dto.city?.slug.orEmpty(),
-            excerptHtml = dto.excerpt, contentHtml = dto.content,
-            features = dto.features, address = dto.address, phone = dto.phone,
-            instagram = dto.instagram, hours = dto.hours, bestFor = dto.best_for,
-            avgCost = dto.avg_cost, menuUrl = dto.menu_url, website = dto.website,
-            neshanUrl = dto.neshan_url, googleUrl = dto.google_url,
+            id = dto.id, kind = kind,
+            title = dto.title?.trim().orEmpty(), slug = dto.slug?.orEmpty().orEmpty(),
+            url = dto.url?.trim().orEmpty(),
+            imageUrl = dto.image?.best?.takeIf { it.isValidHttpUrl() },
+            thumbUrl = (dto.image?.thumb ?: dto.image?.best)?.takeIf { it.isValidHttpUrl() },
+            cityName = dto.city?.name?.trim().orEmpty(), citySlug = dto.city?.slug?.trim().orEmpty(),
+            excerptHtml = dto.excerpt?.orEmpty().orEmpty(), contentHtml = dto.content?.orEmpty().orEmpty(),
+            features = dto.features?.filter { !it.name.isNullOrBlank() } ?: emptyList(),
+            address = dto.address?.trim().orEmpty(), phone = dto.phone?.trim().orEmpty(),
+            instagram = dto.instagram?.trim().orEmpty(), hours = dto.hours?.trim().orEmpty(),
+            bestFor = dto.best_for?.trim().orEmpty(),
+            avgCost = dto.avg_cost?.trim().orEmpty(),
+            menuUrl = dto.menu_url?.trim().orEmpty().takeIf { it.isValidHttpUrl() }.orEmpty(),
+            website = dto.website?.trim().orEmpty().takeIf { it.isValidHttpUrl() }.orEmpty(),
+            neshanUrl = dto.neshan_url?.trim().orEmpty(),
+            googleUrl = dto.google_url?.trim().orEmpty(),
             lat = dto.latitude, lng = dto.longitude, featured = dto.featured,
-            pros = dto.pros.filter { it.isNotBlank() }, cons = dto.cons.filter { it.isNotBlank() },
+            pros = dto.pros?.map { it?.trim().orEmpty() }?.filter { it.isNotBlank() } ?: emptyList(),
+            cons = dto.cons?.map { it?.trim().orEmpty() }?.filter { it.isNotBlank() } ?: emptyList(),
         )
     }
 }
@@ -231,9 +241,14 @@ data class Article(
 ) {
     companion object {
         fun from(p: WpPost) = Article(
-            id = p.id, title = HtmlText.decodeEntities(p.title.rendered), slug = p.slug, url = p.link,
-            imageUrl = p.imageUrl, excerptHtml = p.excerpt.rendered, contentHtml = p.content.rendered,
-            dateFa = p.date_fa, categories = p.categoryNames,
+            id = p.id,
+            title = HtmlText.decodeEntities(p.title?.rendered?.orEmpty().orEmpty()).ifBlank { "بدون عنوان" },
+            slug = p.slug?.orEmpty().orEmpty(), url = p.link?.trim().orEmpty(),
+            imageUrl = p.imageUrl?.takeIf { it.isValidHttpUrl() },
+            excerptHtml = p.excerpt?.rendered?.orEmpty().orEmpty(),
+            contentHtml = p.content?.rendered?.orEmpty().orEmpty(),
+            dateFa = p.date_fa?.trim().orEmpty(),
+            categories = p.categoryNames.filter { it.isNotBlank() },
         )
     }
 }
@@ -246,4 +261,17 @@ object HtmlText {
         .replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
         .replace(Regex("&#(\\d+);")) { it.groupValues[1].toIntOrNull()?.let { c -> c.toChar().toString() } ?: it.value }
         .replace(Regex("<[^>]+>"), "").trim()
+}
+
+/** True for absolute http(s) URLs with a dotted host. Used to hide dead links/actions. */
+fun String?.isValidHttpUrl(): Boolean {
+    val s = this?.trim().orEmpty()
+    if (s.isEmpty()) return false
+    val rest = when {
+        s.startsWith("https://", true) -> s.drop(8)
+        s.startsWith("http://", true) -> s.drop(7)
+        else -> return false
+    }
+    val host = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+    return host.contains('.') && host.none { it.isWhitespace() }
 }

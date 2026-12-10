@@ -18,7 +18,7 @@ import org.jsoup.nodes.TextNode
 sealed interface ContentBlock {
     data class Heading(val text: AnnotatedString, val level: Int) : ContentBlock
     data class Paragraph(val text: AnnotatedString) : ContentBlock
-    data class Image(val url: String, val alt: String) : ContentBlock
+    data class Image(val url: String, val alt: String, val width: Int = 0, val height: Int = 0) : ContentBlock
     data class Quote(val text: AnnotatedString) : ContentBlock
     data class ListBlock(val items: List<AnnotatedString>, val ordered: Boolean) : ContentBlock
     data object Divider : ContentBlock
@@ -27,10 +27,22 @@ sealed interface ContentBlock {
 object HtmlParser {
     fun parse(html: String): List<ContentBlock> {
         if (html.isBlank()) return emptyList()
-        val doc = Jsoup.parseBodyFragment(html)
-        val out = mutableListOf<ContentBlock>()
-        doc.body().childNodes().forEach { node -> collect(node, out) }
-        return out
+        // Never let malformed WP HTML crash a detail screen.
+        return runCatching {
+            val doc = Jsoup.parseBodyFragment(html)
+            val out = mutableListOf<ContentBlock>()
+            doc.body().childNodes().forEach { node -> runCatching { collect(node, out) } }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    private fun imageBlock(img: Element): ContentBlock.Image? {
+        val src = bestImg(img).takeIf { it.isNotBlank() } ?: return null
+        return ContentBlock.Image(
+            url = src, alt = img.attr("alt"),
+            width = img.attr("width").toIntOrNull() ?: 0,
+            height = img.attr("height").toIntOrNull() ?: 0,
+        )
     }
 
     private fun collect(node: Node, out: MutableList<ContentBlock>) {
@@ -44,27 +56,22 @@ object HtmlParser {
                 if (t.isNotEmpty()) out += ContentBlock.Heading(t, node.tagName().drop(1).toIntOrNull() ?: 2)
             }
             "p" -> {
-                node.selectFirst("img")?.let { img ->
-                    val src = bestImg(img)
-                    if (src.isNotBlank()) out += ContentBlock.Image(src, img.attr("alt"))
-                }
+                node.selectFirst("img")?.let { img -> imageBlock(img)?.let { out += it } }
                 val t = annotated(node)
                 // re-worded: element text excluding img alt artifacts
                 if (t.text.isNotBlank()) out += ContentBlock.Paragraph(t)
             }
             "figure" -> {
-                node.selectFirst("img")?.let { img ->
-                    val src = bestImg(img)
-                    if (src.isNotBlank()) out += ContentBlock.Image(src, img.attr("alt"))
-                }
+                node.selectFirst("img")?.let { img -> imageBlock(img)?.let { out += it } }
                 node.selectFirst("figcaption")?.text()?.takeIf { it.isNotBlank() }
                     ?.let { out += ContentBlock.Paragraph(AnnotatedString(it)) }
             }
-            "img" -> bestImg(node).takeIf { it.isNotBlank() }?.let { out += ContentBlock.Image(it, node.attr("alt")) }
+            "img" -> imageBlock(node)?.let { out += it }
             "blockquote" -> annotated(node).text.takeIf { it.isNotBlank() }
                 ?.let { out += ContentBlock.Quote(annotated(node)) }
             "ul", "ol" -> {
-                val items = node.select(":scope > li").map { li -> annotated(li) }.filter { it.isNotEmpty() }
+                val items = node.children().filter { it.tagName().equals("li", true) }
+                    .map { li -> annotated(li) }.filter { it.isNotEmpty() }
                 if (items.isNotEmpty()) out += ContentBlock.ListBlock(items, node.tagName().equals("ol", true))
             }
             "hr" -> out += ContentBlock.Divider
@@ -86,6 +93,7 @@ object HtmlParser {
         img.attr("data-src").takeIf { it.isNotBlank() }?.let { return it }
         val srcset = img.attr("srcset")
         if (srcset.isNotBlank()) {
+            // prefer data-src/src (already handled); srcset pick below
             val best = srcset.split(",").map { it.trim() }
                 .maxByOrNull { part -> part.split(" ").lastOrNull()?.trimEnd('w')?.toIntOrNull() ?: 0 }
             best?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
@@ -102,7 +110,7 @@ object HtmlParser {
                     if (txt.isNotBlank()) {
                         val start = length
                         append(txt)
-                        if (bold || italic || link != null) {
+                        if (length > start && (bold || italic || link != null)) {
                             addStyle(
                                 SpanStyle(
                                     fontFamily = Vazir,
@@ -113,7 +121,7 @@ object HtmlParser {
                                 ), start, length,
                             )
                         }
-                        if (link != null) addStringAnnotation(tag = "URL", annotation = link, start = start, end = length)
+                        if (link != null && length > start) addStringAnnotation(tag = "URL", annotation = link, start = start, end = length)
                     }
                 }
                 is Element -> {

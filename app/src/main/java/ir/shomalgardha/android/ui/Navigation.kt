@@ -4,7 +4,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,6 +72,7 @@ import ir.shomalgardha.android.ui.screens.HomeScreen
 import ir.shomalgardha.android.ui.screens.NearbyCafesScreen
 import ir.shomalgardha.android.ui.screens.VenueDetailScreen
 import ir.shomalgardha.android.ui.screens.VenueListScreen
+import ir.shomalgardha.android.ui.theme.AmberSoft
 import ir.shomalgardha.android.ui.theme.AmberSun
 import ir.shomalgardha.android.ui.theme.Forest800
 import ir.shomalgardha.android.ui.theme.Forest900
@@ -107,15 +115,27 @@ fun ShomalgardhaNavHost() {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val showBar = currentRoute in tabs.map { it.route } || currentRoute == Routes.CITIES
+    // The primary bottom navigation stays fixed on every screen (including
+    // details); café action tiles live at the top of detail pages instead.
+    val showBar = true
+    val selectedTabRoute = when (currentRoute) {
+        Routes.CAFE_DETAIL -> Routes.CAFES
+        Routes.PLACE_DETAIL -> Routes.PLACES
+        Routes.ARTICLE_DETAIL -> Routes.ARTICLES
+        Routes.CITY_DETAIL -> Routes.HOME
+        Routes.CITIES -> Routes.HOME
+        else -> currentRoute
+    }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
             composable(Routes.HOME) {
                 val vm: HomeViewModel = viewModel(factory = factory { HomeViewModel(content, posts) })
                 val state by vm.state.collectAsState()
+                val refreshing by vm.refreshing.collectAsState()
                 HomeScreen(
                     state = state, onRetry = { vm.refresh() },
+                    isRefreshing = refreshing, onRefresh = { vm.refresh() },
                     onCafe = { nav.navigate(Routes.cafe(it)) },
                     onPlace = { nav.navigate(Routes.place(it)) },
                     onArticle = { nav.navigate(Routes.article(it)) },
@@ -130,14 +150,18 @@ fun ShomalgardhaNavHost() {
             composable(Routes.CAFES) {
                 val vm: VenueListViewModel = viewModel(factory = factory { VenueListViewModel(content, "cafe") })
                 val state by vm.state.collectAsState()
+                val refreshing by vm.refreshing.collectAsState()
                 VenueListScreen("کافه‌های شمال", "هر کافه، یک قرار تازه", state, { vm.refresh() },
-                    onOpen = { nav.navigate(Routes.cafe(it)) })
+                    onOpen = { nav.navigate(Routes.cafe(it)) },
+                    isRefreshing = refreshing, onRefresh = { vm.refresh() })
             }
             composable(Routes.PLACES) {
                 val vm: VenueListViewModel = viewModel(factory = factory { VenueListViewModel(content, "place") })
                 val state by vm.state.collectAsState()
+                val refreshing by vm.refreshing.collectAsState()
                 VenueListScreen("جاذبه‌های طبیعت", "دریاچه‌ها، سدها و دل جنگل", state, { vm.refresh() },
-                    onOpen = { nav.navigate(Routes.place(it)) })
+                    onOpen = { nav.navigate(Routes.place(it)) },
+                    isRefreshing = refreshing, onRefresh = { vm.refresh() })
             }
             composable(Routes.NEARBY) {
                 val vm: VenueListViewModel = viewModel(factory = factory { VenueListViewModel(content, "cafe") })
@@ -148,14 +172,18 @@ fun ShomalgardhaNavHost() {
                 val vm: ArticlesViewModel = viewModel(factory = factory { ArticlesViewModel(posts) })
                 val state by vm.state.collectAsState()
                 val loadingMore by vm.loadingMore.collectAsState()
+                val refreshing by vm.refreshing.collectAsState()
                 ArticleListScreen(state, loadingMore, vm.hasMore, { vm.refresh() }, { vm.loadMore() },
-                    onOpen = { nav.navigate(Routes.article(it)) })
+                    onOpen = { nav.navigate(Routes.article(it)) },
+                    isRefreshing = refreshing, onRefresh = { vm.refresh() })
             }
             composable(Routes.CITIES) {
                 val vm: CitiesViewModel = viewModel(factory = factory { CitiesViewModel(content) })
                 val state by vm.state.collectAsState()
+                val refreshing by vm.refreshing.collectAsState()
                 CitiesScreen(state, { vm.refresh() },
-                    onOpenCity = { slug, name -> nav.navigate(Routes.city(slug, name)) })
+                    onOpenCity = { slug, name -> nav.navigate(Routes.city(slug, name)) },
+                    isRefreshing = refreshing, onRefresh = { vm.refresh() })
             }
             composable(
                 Routes.CAFE_DETAIL,
@@ -220,7 +248,7 @@ fun ShomalgardhaNavHost() {
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            BottomBar(currentRoute) { route ->
+            BottomBar(selectedTabRoute) { route ->
                 nav.navigate(route) {
                     popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                     launchSingleTop = true
@@ -233,38 +261,93 @@ fun ShomalgardhaNavHost() {
 
 @Composable
 private fun BottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)
-            .shadow(18.dp, RoundedCornerShape(30.dp))
-            .clip(RoundedCornerShape(30.dp)).background(Forest900)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically,
+    // Liquid Glass bar: translucent forest glass, soft top sheen, hairline
+    // highlight border, spring-animated selection pill. Deliberately light:
+    // no real-time backdrop blur, so scrolling stays cheap and text crisp.
+    Box(
+        Modifier.fillMaxWidth().navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .shadow(22.dp, RoundedCornerShape(34.dp), ambientColor = Forest900.copy(alpha = .35f))
+            .clip(RoundedCornerShape(34.dp)),
     ) {
-        tabs.forEach { tab ->
-            val selected = currentRoute == tab.route || (currentRoute == Routes.CITIES && tab.route == Routes.HOME)
-            if (tab.center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
-                    Box(Modifier.size(54.dp).clip(CircleShape).background(AmberSun)
-                        .clickable { onSelect(tab.route) }, contentAlignment = Alignment.Center) {
-                        Icon(tab.icon, tab.label, tint = Forest900, modifier = Modifier.size(26.dp))
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(
+                        Forest900.copy(alpha = .82f),
+                        Forest800.copy(alpha = .68f),
+                    )
+                )
+            )
+        )
+        // top gloss sheen
+        Box(
+            Modifier.fillMaxWidth().height(34.dp).background(
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent))
+            )
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .28f), Color.White.copy(alpha = .06f))), RoundedCornerShape(34.dp))
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                if (tab.center) {
+                    val scale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        label = "nearbyScale",
+                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
+                        Box(
+                            Modifier.size(54.dp).scale(scale).clip(CircleShape)
+                                .background(Brush.radialGradient(listOf(AmberSoft, AmberSun), radius = 90f))
+                                .border(1.5.dp, Color.White.copy(alpha = .45f), CircleShape)
+                                .clickable { onSelect(tab.route) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(tab.icon, tab.label, tint = Forest900, modifier = Modifier.size(26.dp))
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            tab.label, style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) AmberSun else SeaGlass, fontWeight = FontWeight.Bold,
+                        )
                     }
-                    Spacer(Modifier.height(3.dp))
-                    Text(tab.label, style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) AmberSun else SeaGlass, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(60.dp).clip(RoundedCornerShape(18.dp))
-                        .clickable { onSelect(tab.route) }.padding(vertical = 4.dp)) {
-                    Icon(tab.icon, tab.label, Modifier.size(24.dp),
-                        tint = if (selected) AmberSun else Color.White.copy(alpha = .75f))
-                    Spacer(Modifier.height(3.dp))
-                    Text(tab.label, style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) AmberSun else Color.White.copy(alpha = .75f),
-                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium)
-                    if (selected) Spacer(Modifier.height(2.dp).width(18.dp).clip(RoundedCornerShape(50)).background(AmberSun))
+                } else {
+                    val pillColor by animateColorAsState(
+                        targetValue = if (selected) Color.White.copy(alpha = .16f) else Color.Transparent,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "pill",
+                    )
+                    val iconTint by animateColorAsState(
+                        targetValue = if (selected) AmberSun else Color.White.copy(alpha = .78f),
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "iconTint",
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(60.dp).clip(RoundedCornerShape(22.dp))
+                            .background(pillColor)
+                            .clickable { onSelect(tab.route) }
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Icon(tab.icon, tab.label, Modifier.size(24.dp), tint = iconTint)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            tab.label, style = MaterialTheme.typography.labelSmall,
+                            color = iconTint,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }
     }
 }
+

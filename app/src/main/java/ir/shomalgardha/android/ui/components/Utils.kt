@@ -13,11 +13,12 @@ import kotlin.math.sqrt
 
 object Fa {
     private val digits = "۰۱۲۳۴۵۶۷۸۹".toCharArray()
-    fun num(value: Number): String = value.toString().map { c ->
+    fun num(value: Number): String = convert(value.toString())
+    fun num(value: Int): String = convert(value.toString())
+    fun num(value: String): String = convert(value)
+    private fun convert(s: String): String = s.map { c ->
         if (c in '0'..'9') digits[c - '0'] else when (c) { '.' -> '٫'; ',' -> '٬'; else -> c }
     }.joinToString("")
-    fun num(value: Int): String = num(value as Number)
-    fun num(value: String): String = num(value as Number)
     fun int(value: Long): String {
         val s = value.toString(); val out = StringBuilder()
         s.reversed().forEachIndexed { i, c ->
@@ -90,4 +91,16 @@ fun openInstagram(context: Context, handle: String) {
         .setPackage("com.instagram.android")
     if (runCatching { ContextCompat.startActivity(context, app, null) }.isSuccess) return
     openExternal(context, "https://www.instagram.com/$clean/")
+}
+
+/** Digits (with optional leading +) count >= 5 — good enough to offer a dial action. */
+fun isValidPhone(phone: String): Boolean {
+    val cleaned = phone.trim().replace(Regex("[^0-9+]"), "")
+    return cleaned.count { it.isDigit() } >= 5
+}
+
+/** Instagram handle (with or without @). */
+fun isValidInstagram(handle: String): Boolean {
+    val clean = handle.trim().trimStart('@').substringBefore('/')
+    return clean.isNotEmpty() && clean.matches(Regex("[A-Za-z0-9._]+"))
 }

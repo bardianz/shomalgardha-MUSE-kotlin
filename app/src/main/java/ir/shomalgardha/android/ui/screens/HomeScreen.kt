@@ -1,4 +1,6 @@
 package ir.shomalgardha.android.ui.screens
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -53,10 +55,13 @@ import ir.shomalgardha.android.ui.theme.Forest800
 import ir.shomalgardha.android.ui.theme.Forest900
 import ir.shomalgardha.android.ui.theme.SeaGlass
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: UiState<ir.shomalgardha.android.ui.HomeViewModel.Data>,
     onRetry: () -> Unit,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onCafe: (Int) -> Unit,
     onPlace: (Int) -> Unit,
     onArticle: (Int) -> Unit,
@@ -72,12 +77,13 @@ fun HomeScreen(
         is UiState.Error -> Column(Modifier.fillMaxSize()) { Spacer(Modifier.height(80.dp)); ErrorState(state.message, onRetry) }
         is UiState.Success -> {
             val d = state.data
-            LazyColumn(
+            PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(26.dp),
             ) {
-                item { HeroHeader(d.cafes, onCafe, onNearby) }
+                item { HeroHeader(d.cafes, onCafe, onNearby, d.siteName) }
                 item {
                     Column(Modifier.padding(horizontal = 20.dp)) {
                         // stats strip
@@ -165,6 +171,7 @@ fun HomeScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -191,7 +198,7 @@ private fun HomeSkeleton() {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: () -> Unit) {
+private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: () -> Unit, siteName: String = "") {
     val heroes = featured.filter { it.featured }.ifEmpty { featured }.take(5)
     Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Forest900, Forest800)))) {
         // decorative waves
@@ -214,7 +221,7 @@ private fun HeroHeader(featured: List<Venue>, onCafe: (Int) -> Unit, onNearby: (
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("شمال گرد ها", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(siteName.ifBlank { "شمال گرد ها" }, style = MaterialTheme.typography.titleMedium, color = Color.White)
                     Text("کافه و طبیعت‌گردی در شمال", style = MaterialTheme.typography.labelMedium, color = SeaGlass)
                 }
             }

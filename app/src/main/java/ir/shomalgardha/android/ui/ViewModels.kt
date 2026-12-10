@@ -25,25 +25,30 @@ class HomeViewModel(
     data class Data(
         val cafes: List<Venue>, val places: List<Venue>,
         val articles: List<Article>, val cities: List<CityDto>,
+        val siteName: String = "",
     )
     private val _state = MutableStateFlow<UiState<Data>>(UiState.Loading)
     val state: StateFlow<UiState<Data>> = _state
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing
 
     init { load(false) }
 
     fun refresh() = load(true)
     private fun load(force: Boolean) {
         viewModelScope.launch {
+            if (force) _refreshing.value = true
             if (_state.value !is UiState.Success) _state.value = UiState.Loading
             try {
                 val cafes = content.cafes(force)
                 val places = content.places(force)
                 val arts = posts.articles(force)
                 val cities = runCatching { content.cities(force) }.getOrDefault(emptyList())
-                _state.value = UiState.Success(Data(cafes, places, arts, cities))
+                val siteName = runCatching { content.siteName() }.getOrDefault("")
+                _state.value = UiState.Success(Data(cafes, places, arts, cities, siteName))
             } catch (e: Exception) {
                 _state.value = UiState.Error("اتصال به سرور برقرار نشد. اینترنت را بررسی و دوباره تلاش کنید.")
-            }
+            } finally { _refreshing.value = false }
         }
     }
 }
@@ -51,14 +56,18 @@ class HomeViewModel(
 class VenueListViewModel(private val content: ContentRepository, val kind: String) : ViewModel() {
     private val _state = MutableStateFlow<UiState<List<Venue>>>(UiState.Loading)
     val state: StateFlow<UiState<List<Venue>>> = _state
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing
     init { load(false) }
     fun refresh() = load(true)
     private fun load(force: Boolean) {
         viewModelScope.launch {
+            if (force) _refreshing.value = true
             try {
                 _state.value = UiState.Success(
                     if (kind == "place") content.places(force) else content.cafes(force))
             } catch (e: Exception) { _state.value = UiState.Error(loadError(e)) }
+            finally { _refreshing.value = false }
         }
     }
 }
@@ -80,6 +89,8 @@ class VenueDetailViewModel(private val content: ContentRepository) : ViewModel()
 class ArticlesViewModel(private val posts: PostRepository) : ViewModel() {
     private val _state = MutableStateFlow<UiState<List<Article>>>(UiState.Loading)
     val state: StateFlow<UiState<List<Article>>> = _state
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing
     private val _loadingMore = MutableStateFlow(false)
     val loadingMore: StateFlow<Boolean> = _loadingMore
     val hasMore get() = posts.hasMore
@@ -95,8 +106,10 @@ class ArticlesViewModel(private val posts: PostRepository) : ViewModel() {
     }
     private fun load(force: Boolean) {
         viewModelScope.launch {
+            if (force) _refreshing.value = true
             try { _state.value = UiState.Success(posts.articles(force)) }
             catch (e: Exception) { _state.value = UiState.Error(loadError(e)) }
+            finally { _refreshing.value = false }
         }
     }
 }
@@ -117,12 +130,16 @@ class ArticleDetailViewModel(private val posts: PostRepository) : ViewModel() {
 class CitiesViewModel(private val content: ContentRepository) : ViewModel() {
     private val _state = MutableStateFlow<UiState<List<CityDto>>>(UiState.Loading)
     val state: StateFlow<UiState<List<CityDto>>> = _state
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing
     init { load(false) }
     fun refresh() = load(true)
     private fun load(force: Boolean) {
         viewModelScope.launch {
+            if (force) _refreshing.value = true
             try { _state.value = UiState.Success(content.cities(force)) }
             catch (e: Exception) { _state.value = UiState.Error(loadError(e)) }
+            finally { _refreshing.value = false }
         }
     }
 }

@@ -1,6 +1,8 @@
 package ir.shomalgardha.android.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import ir.shomalgardha.android.data.model.Article
 import ir.shomalgardha.android.data.model.ContentBlock
@@ -267,12 +271,11 @@ fun HtmlContentView(html: String, modifier: Modifier = Modifier) {
                     modifier = Modifier.padding(top = 10.dp),
                 )
                 is ContentBlock.Paragraph -> ClickableText(block.text, style = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface)) { offset ->
+                    color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Justify)) { offset ->
                     block.text.getStringAnnotations("URL", offset, offset).firstOrNull()
                         ?.let { openExternal(context, it.item) }
                 }
-                is ContentBlock.Image -> NetworkImage(block.url,
-                    Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(22.dp)))
+                is ContentBlock.Image -> NaturalImage(block)
                 is ContentBlock.Quote -> Row {
                     Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(4.dp)).background(AmberSun))
                     Spacer(Modifier.width(12.dp))
@@ -297,6 +300,38 @@ fun HtmlContentView(html: String, modifier: Modifier = Modifier) {
                     .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)))
             }
         }
+    }
+}
+
+/**
+ * Inline article image at its natural aspect ratio: full width, no fixed
+ * height, no cropping. Ratio comes from the WP img width/height attributes
+ * when present, otherwise from the loaded bitmap's intrinsic size.
+ */
+@Composable
+private fun NaturalImage(block: ContentBlock.Image) {
+    val context = LocalContext.current
+    val painter = rememberAsyncImagePainter(
+        remember(block.url) {
+            ImageRequest.Builder(context).data(block.url).crossfade(true).build()
+        }
+    )
+    val intrinsic = painter.intrinsicSize
+    val ratio = when {
+        block.width > 0 && block.height > 0 -> block.width.toFloat() / block.height
+        intrinsic != Size.Unspecified && intrinsic.height > 0f -> intrinsic.width / intrinsic.height
+        else -> 4f / 3f
+    }
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(SeaTeal, Forest700)))
+    ) {
+        Image(
+            painter = painter,
+            contentDescription = block.alt,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

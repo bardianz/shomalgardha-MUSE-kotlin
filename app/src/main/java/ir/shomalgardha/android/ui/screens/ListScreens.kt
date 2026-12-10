@@ -1,4 +1,6 @@
 package ir.shomalgardha.android.ui.screens
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +82,7 @@ fun SearchField(query: String, onChange: (String) -> Unit, hint: String) {
 }
 
 /** Editorial list: first result is a full-bleed hero, the rest are wide rows. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VenueListScreen(
     title: String, subtitle: String,
@@ -87,6 +90,8 @@ fun VenueListScreen(
     onRetry: () -> Unit,
     onOpen: (Int) -> Unit,
     searchable: Boolean = true,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
 ) {
     var query by remember(title) { mutableStateOf("") }
     var city by remember(title) { mutableStateOf<String?>(null) }
@@ -113,7 +118,8 @@ fun VenueListScreen(
                     v.features.any { it.name.contains(query, true) } ||
                     v.bestFor.contains(query, true))
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp),
+            PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item { Spacer(Modifier.height(6.dp)); PageHeader(title, subtitle, filtered.size) }
                 if (searchable) item {
@@ -136,6 +142,7 @@ fun VenueListScreen(
                     }
                 }
             }
+        }
         }
     }
 }

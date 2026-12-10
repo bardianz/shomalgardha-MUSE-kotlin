@@ -44,10 +44,10 @@ class ContentRepository(private val api: ShomalgardhaApi) {
         val hit = citiesCache
         if (!forceRefresh && hit != null && fresh(citiesAt)) return hit
         val loaded = withContext(Dispatchers.IO) {
-            try { api.cities() }
+            try { api.cities() ?: emptyList() }
             catch (e: Exception) {
                 // config also carries the city directory
-                try { api.config().cities } catch (_: Exception) { throw e }
+                try { api.config()?.cities ?: emptyList() } catch (_: Exception) { throw e }
             }
         }
         citiesCache = loaded; citiesAt = System.currentTimeMillis(); loaded
@@ -55,22 +55,27 @@ class ContentRepository(private val api: ShomalgardhaApi) {
 
     private suspend fun loadCafes(): List<Venue> = try {
         val resp = api.cafes(perPage = 100, page = 1)
-        if (resp.items.isEmpty() && resp.total > 0) throw IllegalStateException("empty page")
-        resp.items.map { Venue.from(it, VenueKind.CAFE) }
+        if ((resp.items ?: emptyList()).isEmpty() && resp.total > 0) throw IllegalStateException("empty page")
+        (resp.items ?: emptyList()).map { Venue.from(it, VenueKind.CAFE) }
     } catch (e: Exception) {
         api.wpCafes(perPage = 100).map { it.toVenueDto("cafe") }.map { Venue.from(it, VenueKind.CAFE) }
     }
 
     private suspend fun loadPlaces(): List<Venue> = try {
         val resp = api.places(perPage = 100, page = 1)
-        if (resp.items.isEmpty() && resp.total > 0) throw IllegalStateException("empty page")
-        resp.items.map { Venue.from(it, VenueKind.PLACE) }
+        if ((resp.items ?: emptyList()).isEmpty() && resp.total > 0) throw IllegalStateException("empty page")
+        (resp.items ?: emptyList()).map { Venue.from(it, VenueKind.PLACE) }
     } catch (e: Exception) {
         api.wpPlaces(perPage = 100).map { it.toVenueDto("place") }.map { Venue.from(it, VenueKind.PLACE) }
     }
 
     suspend fun cafeById(id: Int): Venue? = cafes().firstOrNull { it.id == id }
     suspend fun placeById(id: Int): Venue? = places().firstOrNull { it.id == id }
+
+    /** Site display name from /shomalgardha/v1/config (empty on failure). */
+    suspend fun siteName(): String = withContext(Dispatchers.IO) {
+        runCatching { api.config()?.site?.name?.trim().orEmpty() }.getOrDefault("")
+    }
 
     fun invalidate() { cafesCache = null; placesCache = null; citiesCache = null }
 }
@@ -99,10 +104,10 @@ class PostRepository(private val api: ShomalgardhaApi) {
     private suspend fun fetchNextPageLocked() {
         val next = loadedPages + 1
         val page = withContext(Dispatchers.IO) { api.posts(perPage = 20, page = next) }
-        if (page.isEmpty()) { endReached = true; return }
+        if (page.isNullOrEmpty()) { endReached = true; return }
         loadedPages = next
-        cache = cache + page.map { Article.from(it) }
-        if (page.size < 20) endReached = true
+        cache = cache + (page ?: emptyList()).map { Article.from(it) }
+        if (page.orEmpty().size < 20) endReached = true
     }
 
     suspend fun articleById(id: Int): Article? {

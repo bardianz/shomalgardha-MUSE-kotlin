@@ -56,7 +56,10 @@ import ir.shomalgardha.android.ui.components.ErrorState
 import ir.shomalgardha.android.ui.components.GlassChip
 import ir.shomalgardha.android.ui.components.HtmlContentView
 import ir.shomalgardha.android.ui.components.NetworkImage
+import ir.shomalgardha.android.data.model.isValidHttpUrl
 import ir.shomalgardha.android.ui.components.dial
+import ir.shomalgardha.android.ui.components.isValidInstagram
+import ir.shomalgardha.android.ui.components.isValidPhone
 import ir.shomalgardha.android.ui.components.openExternal
 import ir.shomalgardha.android.ui.components.openInstagram
 import ir.shomalgardha.android.ui.components.openMaps
@@ -74,31 +77,60 @@ fun VenueDetailScreen(
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (state) {
             UiState.Loading -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
-            is UiState.Error -> Column(Modifier.fillMaxSize()) {
+            is UiState.Error -> Column(Modifier.fillMaxSize().padding(bottom = 90.dp)) {
                 Spacer(Modifier.height(90.dp)); ErrorState(state.message, onBack)
             }
             is UiState.Success -> {
                 val v = state.data
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(bottom = 110.dp)) {
+                val canRoute = v.hasCoordinates
+                val canCall = isValidPhone(v.phone)
+                val canMenu = v.menuUrl.isValidHttpUrl()
+                val canInstagram = isValidInstagram(v.instagram)
+                val canWebsite = v.website.isValidHttpUrl()
+                val hasInfo = v.address.isNotBlank() || v.hours.isNotBlank() ||
+                    v.bestFor.isNotBlank() || v.avgCost.isNotBlank() || canCall
+
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(bottom = 120.dp),
+                ) {
                     Box(Modifier.fillMaxWidth().height(380.dp)) {
                         NetworkImage(v.imageUrl, Modifier.fillMaxSize())
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = .3f), Color.Transparent, Color.Black.copy(alpha = .65f)),
-                            startY = 0f)))
-                        Row(Modifier.fillMaxWidth().padding(18.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = .3f), Color.Transparent, Color.Black.copy(alpha = .65f)),
+                                    startY = 0f,
+                                )
+                            )
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             CircleBackButton(onBack)
-                            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .38f))
-                                .clickable {
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, v.title)
-                                        putExtra(Intent.EXTRA_TEXT, "${v.title}\n${v.url}")
-                                    }
-                                    runCatching { ContextCompat.startActivity(context,
-                                        Intent.createChooser(send, "اشتراک‌گذاری"), null) }
-                                }, contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = .38f))
+                                    .clickable {
+                                        val text = buildString {
+                                            append(v.title)
+                                            if (v.url.isValidHttpUrl()) append("\n").append(v.url)
+                                        }
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, v.title)
+                                            putExtra(Intent.EXTRA_TEXT, text)
+                                        }
+                                        runCatching {
+                                            ContextCompat.startActivity(
+                                                context,
+                                                Intent.createChooser(send, "اشتراک‌گذاری"), null,
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(Icons.Filled.Share, "اشتراک‌گذاری", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                         }
@@ -112,35 +144,70 @@ fun VenueDetailScreen(
                             Text(v.title, style = MaterialTheme.typography.headlineLarge, color = Color.White)
                         }
                     }
-                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+
+                    Column(
+                        Modifier.padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
                         Spacer(Modifier.height(2.dp))
-                        // Info card
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .1f), RoundedCornerShape(24.dp))
-                            .padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (v.address.isNotBlank())
-                                InfoRow(Icons.Filled.LocationOn, "آدرس", v.address) {
+
+                        // Primary actions — near the top, before the introduction.
+                        // Each action is rendered only when its data is valid.
+                        if (canRoute || canCall || canMenu || canInstagram || canWebsite) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (canRoute) ActionTile("مسیریابی", Icons.Filled.LocationOn, true, Modifier.weight(1f)) {
                                     openMaps(context, v.lat, v.lng, v.title, v.googleUrl.ifBlank { v.neshanUrl })
                                 }
-                            if (v.hours.isNotBlank()) InfoRow(Icons.Filled.Schedule, "ساعت کاری", v.hours, null)
-                            if (v.bestFor.isNotBlank()) InfoRow(Icons.Filled.Star2Icon(), "مناسب برای", v.bestFor, null)
-                            if (v.avgCost.isNotBlank()) InfoRow(Icons.Filled.PayIcon(), "هزینه متوسط", v.avgCost, null)
-                            if (v.phone.isNotBlank()) InfoRow(Icons.Filled.Call, "تماس", v.phone) { dial(context, v.phone) }
+                                if (canCall) ActionTile("تماس", Icons.Filled.Call, !canRoute, Modifier.weight(1f)) { dial(context, v.phone) }
+                                if (canMenu) ActionTile("منو", Icons.AutoMirrored.Filled.MenuBook, false, Modifier.weight(1f)) { openExternal(context, v.menuUrl) }
+                                if (canInstagram) ActionTile("اینستاگرام", Icons.Filled.PhotoCamera, false, Modifier.weight(1f)) { openInstagram(context, v.instagram) }
+                                if (canWebsite) ActionTile("وب‌سایت", Icons.Filled.Language, false, Modifier.weight(1f)) { openExternal(context, v.website) }
+                            }
+                        }
+
+                        if (hasInfo) {
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .1f), RoundedCornerShape(24.dp))
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (v.address.isNotBlank())
+                                    InfoRow(
+                                        Icons.Filled.LocationOn, "آدرس", v.address,
+                                        onClick = if (canRoute) {
+                                            { openMaps(context, v.lat, v.lng, v.title, v.googleUrl.ifBlank { v.neshanUrl }) }
+                                        } else null,
+                                    )
+                                if (v.hours.isNotBlank()) InfoRow(Icons.Filled.Schedule, "ساعت کاری", v.hours, null)
+                                if (v.bestFor.isNotBlank()) InfoRow(Icons.Filled.Star, "مناسب برای", v.bestFor, null)
+                                if (v.avgCost.isNotBlank()) InfoRow(Icons.Filled.Wallet, "هزینه متوسط", v.avgCost, null)
+                                if (canCall) InfoRow(Icons.Filled.Call, "تماس", v.phone) { dial(context, v.phone) }
+                            }
                         }
 
                         if (v.features.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("ویژگی‌ها", style = MaterialTheme.typography.titleLarge)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     v.features.forEach { f ->
-                                        Box(Modifier.clip(RoundedCornerShape(50))
-                                            .background(MaterialTheme.colorScheme.surface)
-                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .15f), RoundedCornerShape(50))
-                                            .padding(horizontal = 14.dp, vertical = 9.dp)) {
-                                            Text((f.icon.takeIf { it.isNotBlank() }?.plus("  ") ?: "") + f.name,
-                                                style = MaterialTheme.typography.labelLarge)
+                                        Box(
+                                            Modifier.clip(RoundedCornerShape(50))
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .15f), RoundedCornerShape(50))
+                                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                        ) {
+                                            Text(
+                                                (f.icon.takeIf { it.isNotBlank() }?.plus("  ") ?: "") + f.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                            )
                                         }
                                     }
                                 }
@@ -155,35 +222,20 @@ fun VenueDetailScreen(
                         }
 
                         if (v.contentHtml.isNotBlank()) {
-                            Text(if (kind == VenueKind.CAFE) "درباره این کافه" else "درباره این جاذبه",
-                                style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                if (kind == VenueKind.CAFE) "درباره این کافه" else "درباره این جاذبه",
+                                style = MaterialTheme.typography.titleLarge,
+                            )
                             HtmlContentView(v.contentHtml)
                         }
 
                         Spacer(Modifier.height(10.dp))
                     }
                 }
-                // Sticky action bar
-                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = .96f))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ActionButton("مسیریابی", Icons.Filled.LocationOn, primary = true, Modifier.weight(1.2f)) {
-                        openMaps(context, v.lat, v.lng, v.title, v.googleUrl.ifBlank { v.neshanUrl })
-                    }
-                    if (v.phone.isNotBlank()) ActionButton("تماس", Icons.Filled.Call, false, Modifier.weight(1f)) { dial(context, v.phone) }
-                    if (v.menuUrl.isNotBlank()) ActionButton("منو", Icons.AutoMirrored.Filled.MenuBook, false, Modifier.weight(1f)) { openExternal(context, v.menuUrl) }
-                    if (v.instagram.isNotBlank()) ActionButton("اینستاگرام", Icons.Filled.PhotoCamera, false, Modifier.weight(1f)) { openInstagram(context, v.instagram) }
-                    if (v.website.isNotBlank()) ActionButton("وب‌سایت", Icons.Filled.Language, false, Modifier.weight(1f)) { openExternal(context, v.website) }
-                }
             }
         }
     }
 }
-
-// small local icon aliases (avoid extra imports churn)
-private fun Icons.Filled.Star2Icon() = Icons.Filled.Star
-private fun Icons.Filled.PayIcon() = Icons.Filled.Wallet
 
 @Composable
 private fun InfoRow(icon: ImageVector, label: String, value: String, onClick: (() -> Unit)?) {
@@ -222,15 +274,27 @@ private fun ProsConsBox(title: String, items: List<String>, good: Boolean, modif
 }
 
 @Composable
-private fun ActionButton(label: String, icon: ImageVector, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Row(modifier.height(52.dp).clip(RoundedCornerShape(50))
-        .background(if (primary) AmberSun else MaterialTheme.colorScheme.surfaceVariant)
-        .clickable { onClick() }.padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(19.dp), tint = if (primary) Forest900 else MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            color = if (primary) Forest900 else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+private fun ActionTile(
+    label: String, icon: ImageVector, primary: Boolean, modifier: Modifier, onClick: () -> Unit,
+) {
+    Column(
+        modifier.height(72.dp).clip(RoundedCornerShape(20.dp))
+            .background(if (primary) AmberSun else MaterialTheme.colorScheme.surface)
+            .border(
+                1.dp,
+                if (primary) AmberSun else MaterialTheme.colorScheme.outline.copy(alpha = .12f),
+                RoundedCornerShape(20.dp),
+            )
+            .clickable { onClick() }.padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = if (primary) Forest900 else MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            label, style = MaterialTheme.typography.labelMedium,
+            color = if (primary) Forest900 else MaterialTheme.colorScheme.onSurface, maxLines = 1,
+        )
     }
 }
 
@@ -245,7 +309,7 @@ fun ArticleDetailScreen(state: UiState<Article>, onBack: () -> Unit) {
             }
             is UiState.Success -> {
                 val a = state.data
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
                     Box(Modifier.fillMaxWidth().height(340.dp)) {
                         NetworkImage(a.imageUrl, Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
